@@ -10,6 +10,7 @@ from typing import Optional
 
 
 SEVERITY_ORDER = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3, "INFO": 4}
+TOOL_VERSION = "3.0.0"
 
 
 class Finding:
@@ -88,7 +89,7 @@ class ScanReport:
             lines.append(f"**Project Ref**: {self.target_info['project_ref']}")
         lines.append(f"**Date**: {self.start_time.strftime('%Y-%m-%d %H:%M UTC')}")
         lines.append(f"**Duration**: {duration:.0f}s")
-        lines.append(f"**Tool**: SupaHunt v1.0")
+        lines.append(f"**Tool**: SupaHunt v{TOOL_VERSION}")
         lines.append("")
 
         # Executive summary
@@ -96,8 +97,8 @@ class ScanReport:
         lines.append("## Executive Summary\n")
         total = sum(counts.values())
         lines.append(f"**{total} findings** discovered:\n")
-        lines.append(f"| Severity | Count |")
-        lines.append(f"|----------|-------|")
+        lines.append("| Severity | Count |")
+        lines.append("|----------|-------|")
         for sev in ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"]:
             if counts[sev] > 0:
                 lines.append(f"| **{sev}** | {counts[sev]} |")
@@ -125,8 +126,8 @@ class ScanReport:
         if auth:
             lines.append("---\n")
             lines.append("## Auth Configuration\n")
-            lines.append(f"| Setting | Value |")
-            lines.append(f"|---------|-------|")
+            lines.append("| Setting | Value |")
+            lines.append("|---------|-------|")
             lines.append(f"| Signup enabled | {not auth.get('disable_signup', True)} |")
             lines.append(f"| Auto-confirm | {auth.get('mailer_autoconfirm', False)} |")
             ext = auth.get("external", {})

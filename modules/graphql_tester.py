@@ -4,7 +4,6 @@ Systematically tests every INSERT/UPDATE/DELETE mutation for RLS bypass.
 Based on real-world testing that found 88% of mutations unprotected.
 """
 
-import json
 import uuid
 import secrets
 from typing import Optional
@@ -342,10 +341,12 @@ class GraphQLMutationTester(BaseModule):
 
             if "row-level security" in err_msg.lower() or "permission denied" in err_msg.lower():
                 result.status = "rls_block"
-            elif "violates" in err_msg.lower() and ("foreign key" in err_msg.lower()
-                    or "check constraint" in err_msg.lower()
-                    or "not-null" in err_msg.lower()
-                    or "unique" in err_msg.lower()):
+            elif "violates" in err_msg.lower() and (
+                "foreign key" in err_msg.lower()
+                or "check constraint" in err_msg.lower()
+                or "not-null" in err_msg.lower()
+                or "unique" in err_msg.lower()
+            ):
                 # Passed RLS but blocked by DB constraint
                 result.status = "constraint_block"
             elif "unknown field" in err_msg.lower() or "type mismatch" in err_msg.lower():

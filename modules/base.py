@@ -7,20 +7,25 @@ All exploit/enum modules inherit from this.
 import time
 import json
 import base64
-import secrets
 import requests
 import urllib3
 from typing import Optional, Any
 from threading import Lock
-from functools import wraps
+from .keys import is_legacy_jwt_key
 
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+DEFAULT_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/124.0.0.0 Safari/537.36"
+)
 
 
 class RateLimiter:
     """Token-bucket rate limiter for API calls."""
 
     def __init__(self, requests_per_second: float = 10.0):
+        if requests_per_second <= 0:
+            raise ValueError("requests_per_second must be greater than 0")
         self.rps = requests_per_second
         self.min_interval = 1.0 / requests_per_second
         self._last_request = 0.0
@@ -53,20 +58,19 @@ class BaseModule:
 
     def __init__(self, target, console=None, timeout: int = 15,
                  proxy: str = None, rate_limit: float = 10.0,
-                 retry: RetryConfig = None):
+                 retry: RetryConfig = None, verify_tls: bool = True):
         self.target = target
         self.console = console
         self.timeout = timeout
+        self.verify_tls = verify_tls
         self._rate_limiter = RateLimiter(rate_limit)
         self._retry = retry or RetryConfig()
 
         self.session = requests.Session()
-        self.session.verify = False
-        self.session.headers["User-Agent"] = (
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-            "AppleWebKit/537.36 (KHTML, like Gecko) "
-            "Chrome/124.0.0.0 Safari/537.36"
-        )
+        self.session.verify = verify_tls
+        if not verify_tls:
+            urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+        self.session.headers["User-Agent"] = DEFAULT_USER_AGENT
         if proxy:
             self.session.proxies = {"http": proxy, "https": proxy}
 
@@ -99,11 +103,13 @@ class BaseModule:
 
     def _anon_headers(self) -> dict:
         """Headers with anon key only (no user auth)."""
-        return {
+        headers = {
             "apikey": self.target.anon_key,
-            "Authorization": f"Bearer {self.target.anon_key}",
             "Content-Type": "application/json",
         }
+        if is_legacy_jwt_key(self.target.anon_key):
+            headers["Authorization"] = f"Bearer {self.target.anon_key}"
+        return headers
 
     def _auth_headers(self, token: str) -> dict:
         """Headers with user bearer token."""

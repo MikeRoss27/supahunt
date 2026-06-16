@@ -6,8 +6,6 @@ Works on any Supabase app with user-generated content.
 """
 
 import json
-import time
-import secrets
 from typing import Optional
 from .base import BaseModule
 
@@ -467,8 +465,10 @@ class ReviewInjector(BaseModule):
             mapping = {"user_id_value": user_id, "extra_fields": {}}
 
             # Find user_id field
-            for candidate in ["user_id", "author_id", "created_by",
-                               "creator_id", "owner_id", "poster_id"]:
+            for candidate in [
+                "user_id", "author_id", "created_by",
+                "creator_id", "owner_id", "poster_id",
+            ]:
                 if candidate in field_names:
                     mapping["user_id_field"] = candidate
                     break
@@ -479,8 +479,10 @@ class ReviewInjector(BaseModule):
                     mapping["title_field"] = candidate
                     break
 
-            for candidate in ["content", "body", "text", "message",
-                               "description", "comment", "review_text"]:
+            for candidate in [
+                "content", "body", "text", "message",
+                "description", "comment", "review_text",
+            ]:
                 if candidate in field_names:
                     mapping["body_field"] = candidate
                     break

@@ -7,7 +7,6 @@ Supports Stripe, Paddle, LemonSqueezy, and generic webhook patterns.
 """
 
 import json
-import time
 import secrets
 import string
 from typing import Optional
@@ -193,8 +192,10 @@ class WebhookPoisoner(BaseModule):
         field_names = [f["name"] for f in schema]
 
         # Map event_id
-        for candidate in ["event_id", "stripe_event_id", "webhook_id",
-                           "idempotency_key", "external_id", "id_external"]:
+        for candidate in [
+            "event_id", "stripe_event_id", "webhook_id",
+            "idempotency_key", "external_id", "id_external",
+        ]:
             if candidate in field_names:
                 obj[candidate] = event_id
                 break
@@ -206,8 +207,10 @@ class WebhookPoisoner(BaseModule):
                 break
 
         # Map timestamp
-        for candidate in ["processed_at", "created_at", "received_at",
-                           "timestamp", "event_timestamp"]:
+        for candidate in [
+            "processed_at", "created_at", "received_at",
+            "timestamp", "event_timestamp",
+        ]:
             if candidate in field_names:
                 obj[candidate] = "2099-01-01T00:00:00Z"
                 break

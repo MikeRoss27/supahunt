@@ -138,7 +138,7 @@ class TokenForger(BaseModule):
     # ──── JWT Forgery ────
 
     def bruteforce_jwt_secret(self, jwt_token: str = None,
-                               wordlist: list = None) -> Optional[str]:
+                              wordlist: list = None) -> Optional[str]:
         """
         Try to crack the JWT signing secret.
         If found, can forge service_role tokens for full DB access.
@@ -225,7 +225,7 @@ class TokenForger(BaseModule):
         return forged_jwt
 
     def forge_custom_jwt(self, jwt_secret: str = None,
-                          claims: dict = None) -> Optional[str]:
+                         claims: dict = None) -> Optional[str]:
         """Forge a JWT with arbitrary claims."""
         secret = jwt_secret or self._known_secrets.get("jwt_secret")
         if not secret:

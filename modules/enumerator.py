@@ -3,10 +3,9 @@ SupaHunt — Enumerator Module
 Discovers tables, columns, RPC functions, storage buckets via REST + GraphQL.
 """
 
-import json
-import requests
 from typing import Optional
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from .base import BaseModule
 
 
 # Common Supabase table names to probe
@@ -109,31 +108,21 @@ class StorageBucket:
         }
 
 
-class Enumerator:
+class Enumerator(BaseModule):
     """Enumerate Supabase resources: tables, RPCs, GraphQL, storage."""
 
     def __init__(self, target, console=None, timeout: int = 10, proxy: str = None,
-                 threads: int = 10):
-        self.target = target
-        self.console = console
-        self.timeout = timeout
+                 threads: int = 10, **kwargs):
+        super().__init__(target, console=console, timeout=timeout,
+                         proxy=proxy, **kwargs)
         self.threads = threads
-        self.session = requests.Session()
-        self.session.verify = False
-        if proxy:
-            self.session.proxies = {"http": proxy, "https": proxy}
 
     def log(self, msg: str, style: str = ""):
         if self.console:
             self.console.print(msg, style=style)
 
     def _headers(self, token: str = None) -> dict:
-        h = {"apikey": self.target.anon_key, "Content-Type": "application/json"}
-        if token:
-            h["Authorization"] = f"Bearer {token}"
-        else:
-            h["Authorization"] = f"Bearer {self.target.anon_key}"
-        return h
+        return super()._headers(token)
 
     # ──────────────────────────────────────────────
     # TABLE ENUMERATION
@@ -147,11 +136,13 @@ class Enumerator:
         headers["Range"] = "0-0"
 
         try:
-            r = self.session.get(
+            r = self.get(
                 f"{self.target.rest_url}/{table_name}?select=*&limit=1",
                 headers=headers,
-                timeout=self.timeout,
             )
+            if r is None:
+                info.error = "connection error"
+                return info
             info.http_status = r.status_code
 
             if r.status_code in (200, 206):
@@ -239,13 +230,12 @@ class Enumerator:
         """
         headers = self._headers(token)
         try:
-            r = self.session.post(
+            r = self.post(
                 self.target.graphql_url,
                 headers=headers,
-                json={"query": query},
-                timeout=self.timeout,
+                json_data={"query": query},
             )
-            if r.status_code == 200:
+            if r is not None and r.status_code == 200:
                 data = r.json()
                 fields = (
                     data.get("data", {})
@@ -275,12 +265,13 @@ class Enumerator:
 
         # INSERT test (empty object — will likely fail on NOT NULL but reveals RLS)
         try:
-            r = self.session.post(
+            r = self.post(
                 f"{self.target.rest_url}/{table.name}",
                 headers={**headers, "Prefer": "return=minimal"},
-                json={},
-                timeout=self.timeout,
+                json_data={},
             )
+            if r is None:
+                return table
             if r.status_code in (201, 200):
                 table.insert_allowed = True
             elif "row-level security" in r.text.lower():
@@ -295,12 +286,13 @@ class Enumerator:
 
         # UPDATE test (set nothing, filter impossible)
         try:
-            r = self.session.patch(
+            r = self.patch(
                 f"{self.target.rest_url}/{table.name}?id=eq.00000000-0000-0000-0000-000000000000",
                 headers={**headers, "Prefer": "return=representation"},
-                json={},
-                timeout=self.timeout,
+                json_data={},
             )
+            if r is None:
+                return table
             if r.status_code in (200, 204):
                 table.update_allowed = True
             elif r.status_code in (401, 403):
@@ -310,11 +302,12 @@ class Enumerator:
 
         # DELETE test (filter impossible ID)
         try:
-            r = self.session.delete(
+            r = self.delete(
                 f"{self.target.rest_url}/{table.name}?id=eq.00000000-0000-0000-0000-000000000000",
                 headers=headers,
-                timeout=self.timeout,
             )
+            if r is None:
+                return table
             if r.status_code in (200, 204):
                 table.delete_allowed = True
             elif r.status_code in (401, 403):
@@ -349,13 +342,12 @@ class Enumerator:
         rpcs = []
 
         try:
-            r = self.session.post(
+            r = self.post(
                 self.target.graphql_url,
                 headers=headers,
-                json={"query": query},
-                timeout=self.timeout,
+                json_data={"query": query},
             )
-            if r.status_code == 200:
+            if r is not None and r.status_code == 200:
                 data = r.json()
                 fields = (
                     data.get("data", {})
@@ -390,12 +382,15 @@ class Enumerator:
         for rpc_name in dangerous_rpcs:
             rpc = RPCFunction(rpc_name)
             try:
-                r = self.session.post(
+                r = self.post(
                     f"{self.target.rest_url}/rpc/{rpc_name}",
                     headers=headers,
-                    json={},
-                    timeout=self.timeout,
+                    json_data={},
                 )
+                if r is None:
+                    rpc.error = "connection error"
+                    rpcs.append(rpc)
+                    continue
                 if r.status_code in (200, 204):
                     rpc.callable = True
                     rpc.result = r.text[:500]
@@ -454,13 +449,13 @@ class Enumerator:
         """
         headers = self._headers(token)
         try:
-            r = self.session.post(
+            r = self.post(
                 self.target.graphql_url,
                 headers=headers,
-                json={"query": query},
+                json_data={"query": query},
                 timeout=30,
             )
-            if r.status_code == 200:
+            if r is not None and r.status_code == 200:
                 return r.json()
         except Exception:
             pass
@@ -481,13 +476,12 @@ class Enumerator:
         """
         headers = self._headers(token)
         try:
-            r = self.session.post(
+            r = self.post(
                 self.target.graphql_url,
                 headers=headers,
-                json={"query": query},
-                timeout=self.timeout,
+                json_data={"query": query},
             )
-            if r.status_code == 200:
+            if r is not None and r.status_code == 200:
                 data = r.json()
                 t = data.get("data", {}).get("__type")
                 if t:
@@ -507,25 +501,23 @@ class Enumerator:
 
         # List buckets
         try:
-            r = self.session.get(
+            r = self.get(
                 f"{self.target.storage_url}/bucket",
                 headers=headers,
-                timeout=self.timeout,
             )
-            if r.status_code == 200:
+            if r is not None and r.status_code == 200:
                 for b in r.json():
                     bucket = StorageBucket(b.get("name", b.get("id", "")))
                     bucket.public = b.get("public", False)
 
                     # List files in bucket
                     try:
-                        fr = self.session.post(
+                        fr = self.post(
                             f"{self.target.storage_url}/object/list/{bucket.name}",
                             headers=headers,
-                            json={"prefix": "", "limit": 100, "offset": 0},
-                            timeout=self.timeout,
+                            json_data={"prefix": "", "limit": 100, "offset": 0},
                         )
-                        if fr.status_code == 200:
+                        if fr is not None and fr.status_code == 200:
                             files = fr.json()
                             bucket.file_count = len(files)
                             bucket.files = [

@@ -10,13 +10,11 @@ Enhanced target reconnaissance with:
 """
 
 import re
-import json
-import base64
 from urllib.parse import urlparse, urljoin
-from typing import Optional, List
+from typing import Optional
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from .base import BaseModule
-from .discovery import SupabaseTarget, decode_jwt_payload, validate_supabase_key
+from .discovery import SupabaseTarget, validate_supabase_key
 
 
 # Extended regex patterns
@@ -33,6 +31,13 @@ SUPABASE_URL_PATTERNS = [
 ]
 
 ANON_KEY_PATTERNS = [
+    r'NEXT_PUBLIC_SUPABASE_(?:PUBLISHABLE|ANON)_KEY["\s:=]+["\']?(sb_publishable_[A-Za-z0-9_-]+)',
+    r'SUPABASE_(?:PUBLISHABLE|ANON)_KEY["\s:=]+["\']?(sb_publishable_[A-Za-z0-9_-]+)',
+    r'(?:supabasePublishableKey|supabaseAnonKey)["\s:=]+["\']?(sb_publishable_[A-Za-z0-9_-]+)',
+    r'VITE_SUPABASE_(?:PUBLISHABLE|ANON)_KEY["\s:=]+["\']?(sb_publishable_[A-Za-z0-9_-]+)',
+    r'REACT_APP_SUPABASE_(?:PUBLISHABLE|ANON)_KEY["\s:=]+["\']?(sb_publishable_[A-Za-z0-9_-]+)',
+    r'EXPO_PUBLIC_SUPABASE_(?:PUBLISHABLE|ANON)_KEY["\s:=]+["\']?(sb_publishable_[A-Za-z0-9_-]+)',
+    r'NUXT_PUBLIC_SUPABASE_(?:PUBLISHABLE|ANON)_KEY["\s:=]+["\']?(sb_publishable_[A-Za-z0-9_-]+)',
     r'NEXT_PUBLIC_SUPABASE_ANON_KEY["\s:=]+["\']?(eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)',
     r'SUPABASE_ANON_KEY["\s:=]+["\']?(eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)',
     r'supabaseAnonKey["\s:=]+["\']?(eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)',
@@ -43,6 +48,8 @@ ANON_KEY_PATTERNS = [
 ]
 
 SERVICE_ROLE_PATTERNS = [
+    r'SUPABASE_(?:SECRET|SERVICE_ROLE)_KEY["\s:=]+["\']?(sb_secret_[A-Za-z0-9_-]+)',
+    r'(?:supabaseSecretKey|service_role)["\s:=]+["\']?(sb_secret_[A-Za-z0-9_-]+)',
     r'SUPABASE_SERVICE_ROLE_KEY["\s:=]+["\']?(eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)',
     r'service_role["\s:=]+["\']?(eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)',
     r'SERVICE_KEY["\s:=]+["\']?(eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)',
@@ -499,6 +506,7 @@ class DiscoveryV2(BaseModule):
             payload = validate_supabase_key(key)
             if payload and payload.get("role") == "service_role":
                 target.service_role_key = key
+                target.service_role_key_format = payload.get("format", "")
                 ref = payload.get("ref", "")
                 if ref:
                     urls.append(f"https://{ref}.supabase.co")
@@ -519,6 +527,7 @@ class DiscoveryV2(BaseModule):
 
         if valid_anon:
             target.anon_key = valid_anon[0][0]
+            target.key_format = valid_anon[0][1].get("format", "")
 
         # Build endpoint URLs
         if target.supabase_url:
