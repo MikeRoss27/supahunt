@@ -8,9 +8,6 @@ Works by:
 4. Building dynamic attack chains from discovered callable RPCs
 """
 
-import json
-import time
-from typing import Optional
 from .base import BaseModule
 
 
@@ -208,7 +205,7 @@ class RPCAbuser(BaseModule):
         return {
             "category": "unknown",
             "severity": "MEDIUM",
-            "impact": f"Unknown RPC function — needs manual review",
+            "impact": "Unknown RPC function — needs manual review",
             "dangerous": None,  # unknown
         }
 

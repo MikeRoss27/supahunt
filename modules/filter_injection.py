@@ -8,10 +8,7 @@ Injection vectors: user-controlled values passed directly to PostgREST queries
 can inject operators like .is.null, .or.(), .not.is.null to bypass filtering.
 """
 
-import json
-import secrets
 from typing import Optional
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from .base import BaseModule
 
 

@@ -92,6 +92,23 @@ def print_banner():
     console.print(BANNER)
 
 
+def verify_tls(args) -> bool:
+    return not getattr(args, "insecure", False)
+
+
+def module_kwargs(args) -> dict:
+    return {
+        "rate_limit": args.rate_limit,
+        "verify_tls": verify_tls(args),
+    }
+
+
+def discovery_kwargs(args) -> dict:
+    return {
+        "verify_tls": verify_tls(args),
+    }
+
+
 def print_target_info(target: SupabaseTarget):
     """Display discovered target information."""
     table = Table(title="Target Information", box=box.ROUNDED, show_lines=True)
@@ -206,7 +223,10 @@ def print_finding(f: Finding):
 def cmd_discover(args):
     """Discover Supabase instance from target URL."""
     print_banner()
-    disc = Discovery(console=console, timeout=args.timeout, proxy=args.proxy)
+    disc = Discovery(
+        console=console, timeout=args.timeout, proxy=args.proxy,
+        **discovery_kwargs(args),
+    )
 
     if args.supabase_url and args.anon_key:
         target = disc.discover_from_config(args.supabase_url, args.anon_key)
@@ -239,6 +259,7 @@ def cmd_enum(args, target: SupabaseTarget = None):
     enum = Enumerator(
         target, console=console, timeout=args.timeout, proxy=args.proxy,
         threads=args.threads,
+        **module_kwargs(args),
     )
 
     # 1. Tables
@@ -312,9 +333,16 @@ def cmd_enum(args, target: SupabaseTarget = None):
             if r.get("callable"):
                 report.add_finding(
                     title=f"RPC '{r['name']}' callable without admin auth",
-                    severity="CRITICAL" if "cleanup" in r["name"] or "expire" in r["name"]
-                            or "delete" in r["name"] or "credit" in r["name"]
-                            else "HIGH",
+                    severity=(
+                        "CRITICAL"
+                        if (
+                            "cleanup" in r["name"]
+                            or "expire" in r["name"]
+                            or "delete" in r["name"]
+                            or "credit" in r["name"]
+                        )
+                        else "HIGH"
+                    ),
                     category="RPC",
                     description=f"Function {r['name']} can be called by "
                                 f"{'anon' if not args.token else 'non-admin auth'} user.",
@@ -342,12 +370,20 @@ def cmd_enum(args, target: SupabaseTarget = None):
     if gql and "data" in gql:
         types = gql["data"]["__schema"]["types"]
         queries = gql["data"]["__schema"]["queryType"]["fields"]
-        mutations = gql["data"]["__schema"]["mutationType"]["fields"] if gql["data"]["__schema"].get("mutationType") else []
-        console.print(f"  [green][+][/] {len(types)} types, {len(queries)} queries, {len(mutations)} mutations")
+        mutation_type = gql["data"]["__schema"].get("mutationType")
+        mutations = mutation_type["fields"] if mutation_type else []
+        console.print(
+            f"  [green][+][/] {len(types)} types, "
+            f"{len(queries)} queries, {len(mutations)} mutations"
+        )
 
         if mutations:
             inserts = [m["name"] for m in mutations if m["name"].startswith("insertInto")]
-            updates = [m["name"] for m in mutations if m["name"].startswith("update") and not m["name"].startswith("updateFrom")]
+            updates = [
+                m["name"] for m in mutations
+                if m["name"].startswith("update")
+                and not m["name"].startswith("updateFrom")
+            ]
             deletes = [m["name"] for m in mutations if m["name"].startswith("deleteFrom")]
             console.print(f"  Mutations: {len(inserts)} INSERT, {len(updates)} UPDATE, {len(deletes)} DELETE")
 
@@ -404,7 +440,10 @@ def cmd_exploit(args, target: SupabaseTarget = None, report: ScanReport = None):
     if not report:
         report = ScanReport(args.url, target.to_dict())
 
-    auth_exp = AuthExploiter(target, console=console, timeout=args.timeout, proxy=args.proxy)
+    auth_exp = AuthExploiter(
+        target, console=console, timeout=args.timeout, proxy=args.proxy,
+        **module_kwargs(args),
+    )
     token = args.token
     user_id = None
 
@@ -466,7 +505,10 @@ def cmd_exploit(args, target: SupabaseTarget = None, report: ScanReport = None):
     # 4. Profile exploitation
     if user_id:
         console.print("\n[bold cyan]═══ PROFILE EXPLOITATION ═══[/]\n")
-        prof_exp = ProfileExploiter(target, console=console, timeout=args.timeout, proxy=args.proxy)
+        prof_exp = ProfileExploiter(
+            target, console=console, timeout=args.timeout, proxy=args.proxy,
+            **module_kwargs(args),
+        )
 
         roles = prof_exp.test_role_escalation(user_id, token)
         for role, status in roles.items():
@@ -498,7 +540,10 @@ def cmd_exploit(args, target: SupabaseTarget = None, report: ScanReport = None):
 
     # 5. RPC exploitation
     console.print("\n[bold cyan]═══ RPC EXPLOITATION ═══[/]\n")
-    rpc_exp = RPCExploiter(target, console=console, timeout=args.timeout, proxy=args.proxy)
+    rpc_exp = RPCExploiter(
+        target, console=console, timeout=args.timeout, proxy=args.proxy,
+        **module_kwargs(args),
+    )
     dangerous = rpc_exp.test_dangerous_rpcs(token)
     for r in dangerous:
         status = "[bold red]CALLABLE[/]" if r["callable"] else "[green]blocked[/]"
@@ -518,7 +563,10 @@ def cmd_exploit(args, target: SupabaseTarget = None, report: ScanReport = None):
     # 6. Persistence
     if user_id:
         console.print("\n[bold cyan]═══ PERSISTENCE TEST ═══[/]\n")
-        pers = PersistenceExploiter(target, console=console, timeout=args.timeout, proxy=args.proxy)
+        pers = PersistenceExploiter(
+            target, console=console, timeout=args.timeout, proxy=args.proxy,
+            **module_kwargs(args),
+        )
         backdoor = pers.plant_oauth_backdoor(user_id, token)
         if backdoor.get("success"):
             console.print(
@@ -555,6 +603,7 @@ def cmd_graphql_test(args, target: SupabaseTarget = None, report: ScanReport = N
     tester = GraphQLMutationTester(
         target, console=console, timeout=args.timeout, proxy=args.proxy,
         threads=args.threads,
+        **module_kwargs(args),
     )
 
     with Progress(
@@ -660,6 +709,7 @@ def cmd_storage_audit(args, target: SupabaseTarget = None,
 
     storage = StorageExploiter(
         target, console=console, timeout=args.timeout, proxy=args.proxy,
+        **module_kwargs(args),
     )
 
     buckets = storage.audit_all_buckets(token=token)
@@ -674,8 +724,10 @@ def cmd_storage_audit(args, target: SupabaseTarget = None,
     table.add_column("SVG XSS", justify="center", width=10)
 
     for b in buckets:
-        mime_bypasses = sum(1 for v in b.mime_bypass_results.values()
-                           if v.get("bypass"))
+        mime_bypasses = sum(
+            1 for v in b.mime_bypass_results.values()
+            if v.get("bypass")
+        )
         xss_uploaded = any(v.get("uploaded") for v in b.xss_results.values())
 
         table.add_row(
@@ -699,8 +751,10 @@ def cmd_storage_audit(args, target: SupabaseTarget = None,
                 description=f"Bucket {b.name} accepts file uploads.",
             )
 
-        mime_bypasses = {k: v for k, v in b.mime_bypass_results.items()
-                        if v.get("bypass")}
+        mime_bypasses = {
+            k: v for k, v in b.mime_bypass_results.items()
+            if v.get("bypass")
+        }
         if mime_bypasses:
             report.add_finding(
                 title=f"MIME type bypass on bucket '{b.name}'",
@@ -747,12 +801,16 @@ def cmd_filter_test(args, target: SupabaseTarget = None,
 
     tester = FilterInjectionTester(
         target, console=console, timeout=args.timeout, proxy=args.proxy,
+        **module_kwargs(args),
     )
 
     # If no tables provided, enumerate first
     if not tables:
-        enum = Enumerator(target, console=console, timeout=args.timeout,
-                          proxy=args.proxy, threads=args.threads)
+        enum = Enumerator(
+            target, console=console, timeout=args.timeout,
+            proxy=args.proxy, threads=args.threads,
+            **module_kwargs(args),
+        )
         tables = enum.enumerate_tables(token=token)
 
     # Filter to readable tables with data
@@ -787,7 +845,10 @@ def cmd_filter_test(args, target: SupabaseTarget = None,
 def cmd_discover_v2(args):
     """Enhanced discovery with source maps, API probing, secrets."""
     print_banner()
-    disc = DiscoveryV2(console=console, timeout=args.timeout, proxy=args.proxy)
+    disc = DiscoveryV2(
+        console=console, timeout=args.timeout, proxy=args.proxy,
+        **module_kwargs(args),
+    )
 
     if args.supabase_url and args.anon_key:
         # Skip full discovery, just build target
@@ -839,14 +900,20 @@ def cmd_exfil(args, target: SupabaseTarget = None, tables: list = None,
         report = ScanReport(args.url, target.to_dict())
 
     token = token or args.token
-    data_exp = DataExploiter(target, console=console, timeout=args.timeout, proxy=args.proxy)
+    data_exp = DataExploiter(
+        target, console=console, timeout=args.timeout, proxy=args.proxy,
+        **module_kwargs(args),
+    )
 
     console.print("\n[bold cyan]═══ DATA EXFILTRATION ═══[/]\n")
 
     # If no tables provided, enumerate first
     if not tables:
-        enum = Enumerator(target, console=console, timeout=args.timeout, proxy=args.proxy,
-                          threads=args.threads)
+        enum = Enumerator(
+            target, console=console, timeout=args.timeout, proxy=args.proxy,
+            threads=args.threads,
+            **module_kwargs(args),
+        )
         tables = enum.enumerate_tables(token=token)
 
     output_dir = os.path.join(args.output, "exfil")
@@ -898,7 +965,7 @@ def cmd_exfil(args, target: SupabaseTarget = None, tables: list = None,
 
 
 def cmd_webhook(args, target: SupabaseTarget = None, report: ScanReport = None,
-                 token: str = None):
+                token: str = None):
     """Webhook idempotency poisoning — block real Stripe payments."""
     if not target:
         target = cmd_discover(args)
@@ -910,6 +977,7 @@ def cmd_webhook(args, target: SupabaseTarget = None, report: ScanReport = None,
 
     poisoner = WebhookPoisoner(
         target, console=console, timeout=args.timeout, proxy=args.proxy,
+        **module_kwargs(args),
     )
 
     # 1. Find webhook table
@@ -937,7 +1005,7 @@ def cmd_webhook(args, target: SupabaseTarget = None, report: ScanReport = None,
         )
 
     # 4. Verify
-    verify = poisoner.verify_poisoning(token)
+    poisoner.verify_poisoning(token)
 
     provider = results.get("provider", "unknown")
     if results.get("total", 0) > 0:
@@ -978,6 +1046,7 @@ def cmd_reviews(args, target: SupabaseTarget = None, report: ScanReport = None,
 
     injector = ReviewInjector(
         target, console=console, timeout=args.timeout, proxy=args.proxy,
+        **module_kwargs(args),
     )
 
     # Auto-discover + inject (fully adaptive to any schema)
@@ -1047,6 +1116,7 @@ def cmd_rpc_abuse(args, target: SupabaseTarget = None, report: ScanReport = None
 
     abuser = RPCAbuser(
         target, console=console, timeout=args.timeout, proxy=args.proxy,
+        **module_kwargs(args),
     )
 
     # 1. Auto-discover + classify + probe all RPCs
@@ -1107,6 +1177,7 @@ def cmd_forge(args, target: SupabaseTarget = None, report: ScanReport = None,
 
     forger = TokenForger(
         target, console=console, timeout=args.timeout, proxy=args.proxy,
+        **module_kwargs(args),
     )
 
     # 1. JWT secret bruteforce
@@ -1123,8 +1194,8 @@ def cmd_forge(args, target: SupabaseTarget = None, report: ScanReport = None,
             title=f"JWT secret cracked: {jwt_secret[:20]}...",
             severity="CRITICAL",
             category="Authentication",
-            description=f"Supabase JWT signing secret matches a common/default value. "
-                        f"Attacker can forge service_role tokens for FULL database access.",
+            description="Supabase JWT signing secret matches a common/default value. "
+                        "Attacker can forge service_role tokens for FULL database access.",
             impact="Complete bypass of all Row Level Security. Full read/write/delete "
                    "access to every table including auth.users.",
             remediation="Rotate JWT secret immediately. Use a strong random value "
@@ -1368,6 +1439,8 @@ def build_parser():
     common.add_argument("--json", action="store_true", help="JSON output only")
     common.add_argument("--rate-limit", type=float, default=10.0,
                         help="Max requests/sec (default: 10)")
+    common.add_argument("--insecure", action="store_true",
+                        help="Disable TLS certificate verification")
 
     sub.add_parser("discover", parents=[common], help="Auto-detect Supabase from URL")
     sub.add_parser("discover2", parents=[common], help="Enhanced discovery (v2: source maps, API probing, secrets)")

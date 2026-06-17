@@ -13,6 +13,7 @@ src/*.egg-info/
 .env
 .env.*
 *.log
+.venv/
 
 # Target data / scan artifacts
 *.json.bak

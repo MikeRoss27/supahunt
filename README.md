@@ -8,7 +8,7 @@
     <b>Supabase Security Auditing & Penetration Testing Framework</b>
   </p>
   <p align="center">
-    <img src="https://img.shields.io/badge/python-3.8+-blue.svg" alt="Python">
+    <img src="https://img.shields.io/badge/python-3.10+-blue.svg" alt="Python">
     <img src="https://img.shields.io/badge/license-MIT-green.svg" alt="License">
     <img src="https://img.shields.io/badge/version-3.0-red.svg" alt="Version">
     <img src="https://img.shields.io/badge/supabase-offensive-orange.svg" alt="Supabase">
@@ -17,7 +17,7 @@
 
 ---
 
-**SupaHunt** automatically discovers, enumerates, and exploits Supabase instances. Point it at any URL using Supabase — it extracts the anon key from JS bundles, maps the entire database via GraphQL introspection, tests every RLS policy, and chains vulnerabilities into full kill chains.
+**SupaHunt** automatically discovers, enumerates, and exploits Supabase instances. Point it at any URL using Supabase — it extracts Supabase publishable/anon keys from JS bundles, maps the entire database via GraphQL introspection, tests every RLS policy, and chains vulnerabilities into full kill chains.
 
 Built from real-world bug bounty experience testing production Supabase applications.
 
@@ -31,9 +31,9 @@ Built from real-world bug bounty experience testing production Supabase applicat
 
 | Capability | Details |
 |-----------|---------|
-| **Auto-Discovery** | Extracts Supabase URL + anon key from HTML, `__NEXT_DATA__`, JS chunks, build manifests |
+| **Auto-Discovery** | Extracts Supabase URL + `sb_publishable_...` / legacy anon keys from HTML, `__NEXT_DATA__`, JS chunks, build manifests |
 | **Enhanced Discovery (v2)** | Source map analysis, secret extraction from JS bundles, API route probing, multi-project detection |
-| **Service Role Detection** | Flags leaked `service_role` keys in client-side code |
+| **Service Role Detection** | Flags leaked `sb_secret_...` / legacy `service_role` keys in client-side code |
 | **Table Enumeration** | GraphQL introspection + brute-force of 100+ common table names |
 | **RLS Testing** | Automated SELECT/INSERT/UPDATE/DELETE permission testing per table |
 | **RPC Auditing** | Discovers and probes dangerous functions (cleanup, delete, financial) |
@@ -152,6 +152,9 @@ python3 supahunt.py reviews https://target.com --no-cleanup
 
 # Control rate limiting, threads, and timeout
 python3 supahunt.py full https://target.com --rate-limit 5 --threads 20 --timeout 30
+
+# Disable TLS verification for lab proxies with self-signed certificates
+python3 supahunt.py full https://target.com --proxy http://127.0.0.1:8080 --insecure
 ```
 
 ### Webhook Poisoner Options
@@ -219,7 +222,7 @@ When running `supahunt.py full`, the tool executes these phases sequentially:
 - Extracts hardcoded secrets from JS bundles
 - Detects multiple Supabase projects in the same app
 - Probes common API routes (`/api/*`)
-- Validates JWT keys (anon vs service_role)
+- Validates modern Supabase API keys and legacy JWT keys (publishable/anon vs secret/service_role)
 - Fetches GoTrue `/auth/v1/settings` (signup, autoconfirm, providers)
 
 ### `enumerator.py` — Database Mapping
@@ -346,7 +349,7 @@ SupaHunt tests for these Supabase-specific vulnerability classes:
 | **Auto-Confirm Signup** | `mailer_autoconfirm: true` enabling mass account creation |
 | **Storage Misconfiguration** | Public buckets or missing upload restrictions |
 | **SVG XSS via Storage** | Uploadable SVG files executing JavaScript |
-| **Service Role Key Leak** | `service_role` JWT in client-side JavaScript |
+| **Service Role Key Leak** | `sb_secret_...` or `service_role` JWT in client-side JavaScript |
 | **IDOR via RPC** | Functions accepting `user_id` param without ownership check |
 | **Webhook Table Poisoning** | Unprotected idempotency tables allowing payment disruption |
 | **PostgREST Filter Injection** | Unsanitized input in `.or()` / `.filter()` calls |

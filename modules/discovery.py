@@ -5,11 +5,11 @@ Extracts anon keys, project refs, API endpoints from JS bundles, HTML, headers.
 """
 
 import re
-import json
-import base64
 import requests
 from urllib.parse import urlparse, urljoin
 from typing import Optional
+from .base import DEFAULT_USER_AGENT
+from .keys import classify_supabase_key, decode_jwt_payload  # noqa: F401
 
 
 class SupabaseTarget:
@@ -21,6 +21,8 @@ class SupabaseTarget:
         self.anon_key: str = ""
         self.project_ref: str = ""
         self.service_role_key: str = ""
+        self.key_format: str = ""
+        self.service_role_key_format: str = ""
         self.rest_url: str = ""
         self.graphql_url: str = ""
         self.auth_url: str = ""
@@ -54,6 +56,8 @@ class SupabaseTarget:
             "realtime_url": self.realtime_url,
             "storage_url": self.storage_url,
             "auth_settings": self.auth_settings,
+            "key_format": self.key_format,
+            "service_role_key_format": self.service_role_key_format,
         }
 
 
@@ -69,6 +73,11 @@ SUPABASE_URL_PATTERNS = [
 ]
 
 ANON_KEY_PATTERNS = [
+    r'NEXT_PUBLIC_SUPABASE_(?:PUBLISHABLE|ANON)_KEY["\s:=]+["\']?(sb_publishable_[A-Za-z0-9_-]+)',
+    r'SUPABASE_(?:PUBLISHABLE|ANON)_KEY["\s:=]+["\']?(sb_publishable_[A-Za-z0-9_-]+)',
+    r'(?:supabasePublishableKey|supabaseAnonKey)["\s:=]+["\']?(sb_publishable_[A-Za-z0-9_-]+)',
+    r'VITE_SUPABASE_(?:PUBLISHABLE|ANON)_KEY["\s:=]+["\']?(sb_publishable_[A-Za-z0-9_-]+)',
+    r'REACT_APP_SUPABASE_(?:PUBLISHABLE|ANON)_KEY["\s:=]+["\']?(sb_publishable_[A-Za-z0-9_-]+)',
     r'NEXT_PUBLIC_SUPABASE_ANON_KEY["\s:=]+["\']?(eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)',
     r'SUPABASE_ANON_KEY["\s:=]+["\']?(eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)',
     r'supabaseAnonKey["\s:=]+["\']?(eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)',
@@ -79,6 +88,8 @@ ANON_KEY_PATTERNS = [
 ]
 
 SERVICE_ROLE_PATTERNS = [
+    r'SUPABASE_(?:SECRET|SERVICE_ROLE)_KEY["\s:=]+["\']?(sb_secret_[A-Za-z0-9_-]+)',
+    r'(?:supabaseSecretKey|service_role)["\s:=]+["\']?(sb_secret_[A-Za-z0-9_-]+)',
     r'SUPABASE_SERVICE_ROLE_KEY["\s:=]+["\']?(eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)',
     r'service_role["\s:=]+["\']?(eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)',
 ]
@@ -92,29 +103,9 @@ JS_CHUNK_PATTERNS = [
 ]
 
 
-def decode_jwt_payload(token: str) -> dict:
-    """Decode JWT payload without verification."""
-    try:
-        parts = token.split(".")
-        if len(parts) != 3:
-            return {}
-        payload = parts[1]
-        # Add padding
-        payload += "=" * (4 - len(payload) % 4)
-        decoded = base64.urlsafe_b64decode(payload)
-        return json.loads(decoded)
-    except Exception:
-        return {}
-
-
 def validate_supabase_key(key: str) -> Optional[dict]:
-    """Check if a JWT is a valid Supabase key and return its claims."""
-    payload = decode_jwt_payload(key)
-    if not payload:
-        return None
-    if payload.get("iss", "").startswith("supabase"):
-        return payload
-    return None
+    """Check if a key is a Supabase API key and return normalized metadata."""
+    return classify_supabase_key(key)
 
 
 def extract_project_ref(url: str) -> str:
@@ -126,18 +117,15 @@ def extract_project_ref(url: str) -> str:
 class Discovery:
     """Discover Supabase instances from a target URL."""
 
-    def __init__(self, console=None, timeout: int = 15, proxy: str = None):
+    def __init__(self, console=None, timeout: int = 15, proxy: str = None,
+                 verify_tls: bool = True):
         self.console = console
         self.timeout = timeout
         self.session = requests.Session()
-        self.session.verify = False
+        self.session.verify = verify_tls
         if proxy:
             self.session.proxies = {"http": proxy, "https": proxy}
-        self.session.headers["User-Agent"] = (
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-            "AppleWebKit/537.36 (KHTML, like Gecko) "
-            "Chrome/124.0.0.0 Safari/537.36"
-        )
+        self.session.headers["User-Agent"] = DEFAULT_USER_AGENT
 
     def log(self, msg: str, style: str = ""):
         if self.console:
@@ -233,7 +221,7 @@ class Discovery:
         valid_anon_keys = []
         for key in set(anon_keys):
             payload = validate_supabase_key(key)
-            if payload:
+            if payload and payload.get("role") == "anon":
                 valid_anon_keys.append((key, payload))
                 ref = payload.get("ref", "")
                 if ref:
@@ -263,8 +251,10 @@ class Discovery:
 
         if valid_anon_keys:
             target.anon_key = valid_anon_keys[0][0]
+            target.key_format = valid_anon_keys[0][1].get("format", "")
         if valid_service_keys:
             target.service_role_key = valid_service_keys[0][0]
+            target.service_role_key_format = valid_service_keys[0][1].get("format", "")
 
         # Build endpoint URLs
         if target.supabase_url:
@@ -300,6 +290,8 @@ class Discovery:
         target = SupabaseTarget()
         target.supabase_url = supabase_url.rstrip("/")
         target.anon_key = anon_key
+        meta = validate_supabase_key(anon_key) or {}
+        target.key_format = meta.get("format", "")
         target.project_ref = extract_project_ref(supabase_url)
         target.rest_url = f"{target.supabase_url}/rest/v1"
         target.graphql_url = f"{target.supabase_url}/graphql/v1"
