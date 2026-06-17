@@ -77,19 +77,25 @@ from modules.token_forger import TokenForger
 console = Console()
 
 BANNER = """[bold red]
- ███████╗██╗   ██╗██████╗  █████╗ ██╗  ██╗██╗   ██╗███╗   ██╗████████╗
- ██╔════╝██║   ██║██╔══██╗██╔══██╗██║  ██║██║   ██║████╗  ██║╚══██╔══╝
- ███████╗██║   ██║██████╔╝███████║███████║██║   ██║██╔██╗ ██║   ██║
- ╚════██║██║   ██║██╔═══╝ ██╔══██║██╔══██║██║   ██║██║╚██╗██║   ██║
- ███████║╚██████╔╝██║     ██║  ██║██║  ██║╚██████╔╝██║ ╚████║   ██║
- ╚══════╝ ╚═════╝ ╚═╝     ╚═╝  ╚═╝╚═╝  ╚═╝ ╚═════╝ ╚═╝  ╚═══╝   ╚═╝[/]
-[dim]Supabase Security Auditing & Penetration Testing Framework v3.0[/]
+  ____                    _   _             _
+ / ___| _   _ _ __   __ _| | | |_   _ _ __ | |_
+ \\___ \\| | | | '_ \\ / _` | |_| | | | | '_ \\| __|
+  ___) | |_| | |_) | (_| |  _  | |_| | | | | |_
+ |____/ \\__,_| .__/ \\__,_|_| |_|\\__,_|_| |_|\\__|
+             |_|
+[/][dim]Supabase Security Auditing & Penetration Testing Framework v3.0[/]
 [dim]For authorized security testing only[/]
 """
 
+_banner_printed = False
+
 
 def print_banner():
+    global _banner_printed
+    if _banner_printed:
+        return
     console.print(BANNER)
+    _banner_printed = True
 
 
 def verify_tls(args) -> bool:
